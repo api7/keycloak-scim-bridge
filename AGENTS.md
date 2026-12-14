@@ -1,0 +1,22 @@
+# AGENTS.md
+
+This repository holds implementations of the same tool in several languages
+(`python/` today). What one implementation's code cannot show you:
+
+- **`config.example.yaml` is the contract every implementation honours
+  identically**: the same keys, defaults and validation (unknown keys are
+  rejected), secrets only as `env:` / `file:` references re-read every run, and
+  the same command line (`--config`, `--once`, `--dry-run`). Change the file and
+  every implementation in the same pull request.
+- **Sync behaviour is shared too**: matching on `externalId` = Keycloak user id;
+  never SCIM DELETE, only `active=false`; service-account users never synced;
+  a target type owns its whole reconcile (see `python/src/keycloak_scim_bridge/targets/base.py`
+  for the boundary); Keycloak is read completely before any target is written,
+  and an unknown scope group fails the run instead of emptying the scope.
+- **`charts/keycloak-scim-bridge` is the one chart for all implementations.** It
+  takes only an image and renders the config file from `values.yaml`; it must not
+  learn anything language-specific. Every image must accept
+  `--config <path>` as its arguments and run as a non-root user on a read-only
+  root filesystem.
+- **Nothing is published.** There is no released image or chart; users build the
+  image from a language's `Dockerfile` and install the chart from this path.

@@ -1,0 +1,53 @@
+# keycloak-scim-bridge configuration.
+#
+# This file is the contract every implementation in this repository honours
+# identically (python/ today). Unknown keys are rejected. Secrets never appear
+# here: each secret is a reference with exactly one of
+#   env:  NAME      read from the environment variable NAME
+#   file: /path     read from the file (surrounding whitespace trimmed)
+# Both are re-read on every sync run, so a rotated mounted secret is picked up
+# without a restart.
+
+keycloak:
+  # Base URL of Keycloak (no /admin, no /realms suffix).
+  url: https://keycloak.example.com
+  # Realm whose users are synced. The client below lives in this realm.
+  realm: example
+  # Confidential client with a service account, the realm-management
+  # view-users role and the kc-admin-api client scope (see README).
+  client_id: scim-bridge
+  client_secret:
+    env: KEYCLOAK_CLIENT_SECRET
+  # Optional PEM bundle to verify Keycloak's TLS certificate.
+  # ca_file: /etc/keycloak-scim-bridge/ca.pem
+
+sync:
+  # Seconds between the end of one full reconcile and the start of the next.
+  # The first run starts immediately. Default 300.
+  interval_seconds: 300
+  # Log every planned change and write nothing. Default false.
+  # The --dry-run command line flag forces it on.
+  dry_run: false
+
+log:
+  # debug | info | warning | error. Default info.
+  level: info
+
+# One or more SCIM targets, each reconciled independently.
+targets:
+  - # Unique name, used in logs.
+    name: aisix
+    # Target type. Supported: aisix.
+    type: aisix
+    # SCIM 2.0 base URL of the target.
+    scim_url: https://aisix.example.com/scim/v2
+    # Bearer token for the SCIM API.
+    token:
+      env: AISIX_SCIM_TOKEN
+    # Optional. Keycloak groups (by path) whose members, including members of
+    # their subgroups, are synced to this target. Absent: the whole realm.
+    # groups:
+    #   - /engineering
+    #   - /sales/emea
+    # Optional PEM bundle to verify the target's TLS certificate.
+    # ca_file: /etc/keycloak-scim-bridge/aisix-ca.pem

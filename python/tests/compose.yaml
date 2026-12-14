@@ -1,0 +1,40 @@
+# The services the integration tests run against: a real Keycloak and a real
+# AISIX control plane. Ports match the defaults in conftest.py.
+#   docker compose -f tests/compose.yaml up -d
+#   docker compose -f tests/compose.yaml down -v
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.8.2}
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:18081:8080"
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: aisix_cloud
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d aisix_cloud"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  aisix:
+    image: docker.io/api7/aisix-cp-api:${AISIX_VERSION:-1.13.0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AISIX_CLOUD_LISTEN: ":8080"
+      AISIX_CLOUD_DATABASE_URL: postgres://postgres:postgres@postgres:5432/aisix_cloud?sslmode=disable
+      AISIX_CLOUD_PUBLIC_BASE_URL: http://localhost:18080
+      # Test-only key; never reuse it.
+      AISIX_CLOUD_MASTER_KEY: dGVzdC1vbmx5LW1hc3Rlci1rZXktMzItYnl0ZXMhISE=
+      AISIX_CLOUD_BOOTSTRAP_ADMIN_EMAIL: admin@example.com
+      AISIX_CLOUD_BOOTSTRAP_ADMIN_PASSWORD: Bootstrap-Pass-123
+    ports:
+      - "127.0.0.1:18080:8080"
