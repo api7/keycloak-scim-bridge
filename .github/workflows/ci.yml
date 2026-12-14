@@ -124,3 +124,5 @@ jobs:
             fi
             grep -qi "schema" err.txt || { cat err.txt; exit 1; }
           done
+          # Helm injects `global` into every subchart's values; it must stay accepted.
+          helm template ci charts/keycloak-scim-bridge -f "$base" --set global.x=1 >/dev/null
