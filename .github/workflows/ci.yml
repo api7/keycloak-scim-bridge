@@ -85,9 +85,41 @@ jobs:
           assert cfg.targets[0].token.file, "secrets must reach the config as file references"
           print(cfg)
           PY
+      - name: Volume names stay DNS labels for the longest target name
+        run: |
+          name=$(printf 'a%.0s' $(seq 63))
+          helm template ci charts/keycloak-scim-bridge -f charts/keycloak-scim-bridge/ci/test-values.yaml \
+            --set "targets[0].name=$name" > long.yaml
+          python - <<'PY'
+          import yaml
+          docs = [d for d in yaml.safe_load_all(open("long.yaml")) if d]
+          pod = next(d for d in docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]
+          names = [v["name"] for v in pod["volumes"]]
+          assert all(len(n) <= 63 for n in names), names
+          PY
       - name: Missing image is refused
         run: |
           if helm template ci charts/keycloak-scim-bridge -f charts/keycloak-scim-bridge/ci/test-values.yaml --set image.repository= 2>err.txt; then
             echo "rendered without an image"; exit 1
           fi
           grep -q "image.repository is required" err.txt
+      - name: Misspelled or empty values are refused
+        run: |
+          base=charts/keycloak-scim-bridge/ci/test-values.yaml
+          bad="$RUNNER_TEMP/bad-values"
+          mkdir -p "$bad"
+          printf 'sync:\n  dryrun: true\n' > "$bad/sync.yaml"
+          printf 'keycloak:\n  realms: other\n' > "$bad/keycloak.yaml"
+          printf 'log:\n  levle: debug\n' > "$bad/log.yaml"
+          printf 'keycloak:\n  clientSecret:\n    existingSecrets: x\n' > "$bad/secret.yaml"
+          for typo in group dryRun; do
+            yq ".targets[0].$typo = [\"/engineering\"]" "$base" > "$bad/target-$typo.yaml"
+          done
+          yq '.targets[0].groups = []' "$base" > "$bad/empty-groups.yaml"
+          for f in "$bad"/*.yaml; do
+            case "$f" in */target-*|*/empty-groups.yaml) args=(-f "$f") ;; *) args=(-f "$base" -f "$f") ;; esac
+            if helm template ci charts/keycloak-scim-bridge "${args[@]}" >/dev/null 2>err.txt; then
+              echo "rendered with $(basename "$f")"; exit 1
+            fi
+            grep -qi "schema" err.txt || { cat err.txt; exit 1; }
+          done

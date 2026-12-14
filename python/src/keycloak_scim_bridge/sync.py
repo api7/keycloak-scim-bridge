@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from . import targets
 from .config import Config
 from .keycloak import KeycloakClient, KeycloakError, KeycloakUser
+from .targets.base import ConfirmAbsent
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +21,43 @@ class RunResult:
     @property
     def ok(self) -> bool:
         return not self.failed and not any(r.errors for r in self.reports)
+
+
+def _in_groups(path: str, scope: tuple[str, ...]) -> bool:
+    for g in scope:
+        root = "/" + g.strip("/")
+        if path == root or path.startswith(root + "/"):
+            return True
+    return False
+
+
+def _confirm_absent(
+    kc: KeycloakClient, target: str, scope: tuple[str, ...] | None
+) -> ConfirmAbsent:
+    # A paged listing can miss a user: a deletion or group removal during the
+    # read shifts later pages, and a directory behind Keycloak may truncate its
+    # answer. Deactivating also disables the user's credentials in the target,
+    # so absence from the listing alone is never enough.
+    def confirm(user_id: str) -> str | None:
+        user = kc.user(user_id)
+        if user is None:
+            return "deleted in Keycloak"
+        if not user.enabled:
+            return "disabled in Keycloak"
+        if scope is not None and not any(
+            _in_groups(p, scope) for p in kc.user_group_paths(user_id)
+        ):
+            return "no longer in the target's scope"
+        log.warning(
+            "target=%s user %s (id=%s) is enabled and in scope in Keycloak but was missing "
+            "from the listing; left alone this run",
+            target,
+            user.username,
+            user_id,
+        )
+        return None
+
+    return confirm
 
 
 def run_once(cfg: Config, dry_run: bool | None = None) -> RunResult:
@@ -43,24 +81,26 @@ def run_once(cfg: Config, dry_run: bool | None = None) -> RunResult:
             log.error("reading Keycloak failed, no target was changed: %s", e)
             result.failed.append("keycloak")
             return result
+
+        for t in cfg.targets:
+            try:
+                target = targets.build(t)
+            except Exception as e:
+                log.error("target=%s cannot be set up: %s", t.name, e)
+                result.failed.append(t.name)
+                continue
+            try:
+                report = target.reconcile(
+                    scopes[t.name], dry_run, _confirm_absent(kc, t.name, t.groups)
+                )
+            except Exception as e:
+                log.error("target=%s reconcile failed: %s", t.name, e)
+                result.failed.append(t.name)
+                continue
+            finally:
+                target.close()
+            log.info("sync finished: %s", report.summary())
+            result.reports.append(report)
     finally:
         kc.close()
-
-    for t in cfg.targets:
-        try:
-            target = targets.build(t)
-        except Exception as e:
-            log.error("target=%s cannot be set up: %s", t.name, e)
-            result.failed.append(t.name)
-            continue
-        try:
-            report = target.reconcile(scopes[t.name], dry_run)
-        except Exception as e:
-            log.error("target=%s reconcile failed: %s", t.name, e)
-            result.failed.append(t.name)
-            continue
-        finally:
-            target.close()
-        log.info("sync finished: %s", report.summary())
-        result.reports.append(report)
     return result

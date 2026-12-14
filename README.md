@@ -37,6 +37,13 @@ Keycloak Admin REST API and reconciles each configured target against them:
   changes in Keycloak writes nothing.
 - Keycloak is read completely before any target is written. If reading Keycloak
   fails, or a configured scope group does not exist, the run changes nothing.
+- A synced user missing from the listing is looked up on its own before it is
+  deactivated: only a user Keycloak confirms deleted, disabled or outside the
+  target's groups is deactivated. One that is still enabled and in scope (a
+  paged listing that shifted under concurrent changes, or a truncated one) is
+  left alone for that run, with a warning.
+- A disabled user is deactivated first, on its own, so a change to its other
+  attributes that the target refuses, or a missing email, never keeps it active.
 
 Only users are synced; Keycloak groups are not mapped to anything in the target.
 
@@ -48,9 +55,16 @@ Only users are synced; Keycloak groups are not mapped to anything in the target.
   as its own.
 - AISIX requires an email address. A Keycloak user without one is skipped for
   that target, with a warning.
-- Email and `externalId` are unique per organization. A user whose email is
-  already taken (for example by a console-created member) is reported as a
-  conflict and skipped.
+- Email and `externalId` are unique per organization. Creating a user whose
+  email is already taken (for example by a console-created member) is reported
+  as a conflict and skipped.
+- On AISIX Cloud (SaaS), a user whose email domain is not one of the
+  organization's verified domains becomes a pending member and is sent an
+  invitation email; on a self-hosted AISIX every user becomes a member at once.
+  A first full sync can therefore send many invitations. Verify the domains you
+  sync before the first run, and start with `--dry-run`. Invitation emails are
+  capped per organization per hour; an invitation over the cap is still created
+  and can be resent from the console.
 - Setting `active=false` deactivates the member and disables all of their API
   keys.
 

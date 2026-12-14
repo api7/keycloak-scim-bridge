@@ -74,7 +74,7 @@ class KeycloakClient:
         self._token_expires = time.monotonic() + max(int(body.get("expires_in", 60)) - 30, 5)
         return self._token
 
-    def _get(self, path: str, params: dict | None = None):
+    def _get(self, path: str, params: dict | None = None, missing_ok: bool = False):
         resp = self._http.get(
             self._admin + path,
             params=params,
@@ -89,6 +89,8 @@ class KeycloakClient:
             raise KeycloakError(
                 f"GET {path}: HTTP 403 — the service account needs realm-management/view-users"
             )
+        if resp.status_code == 404 and missing_ok:
+            return None
         if resp.status_code != 200:
             raise KeycloakError(f"GET {path}: HTTP {resp.status_code} {resp.text[:300]}")
         return resp.json()
@@ -112,6 +114,20 @@ class KeycloakClient:
         return {
             u.id: u for u in map(_user, self._paged("/users", {"briefRepresentation": "false"}))
         }
+
+    def user(self, user_id: str) -> KeycloakUser | None:
+        """The user with this id, or None if it does not exist."""
+        rep = self._get(f"/users/{quote(user_id, safe='')}", missing_ok=True)
+        return None if rep is None else _user(rep)
+
+    def user_group_paths(self, user_id: str) -> list[str]:
+        """Paths of the groups the user is a direct member of."""
+        return [
+            g["path"]
+            for g in self._paged(
+                f"/users/{quote(user_id, safe='')}/groups", {"briefRepresentation": "true"}
+            )
+        ]
 
     def group_member_ids(self, paths: tuple[str, ...]) -> set[str]:
         """Ids of the members of the groups at `paths` and of all their subgroups."""

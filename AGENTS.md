@@ -12,7 +12,11 @@ This repository holds implementations of the same tool in several languages
   never SCIM DELETE, only `active=false`; service-account users never synced;
   a target type owns its whole reconcile (see `python/src/keycloak_scim_bridge/targets/base.py`
   for the boundary); Keycloak is read completely before any target is written,
-  and an unknown scope group fails the run instead of emptying the scope.
+  and an unknown scope group fails the run instead of emptying the scope. A
+  synced user absent from the listing is deactivated only after Keycloak
+  confirms it individually (deleted, disabled, or no longer in a scope group or
+  subgroup); a paged listing can miss users. A disabled user's `active=false`
+  goes out alone, before any other change to it.
 - **`charts/keycloak-scim-bridge` is the one chart for all implementations.** It
   takes only an image and renders the config file from `values.yaml`; it must not
   learn anything language-specific. Every image must accept

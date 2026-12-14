@@ -13,6 +13,7 @@ import uuid
 import httpx
 import pytest
 
+from keycloak_scim_bridge import keycloak
 from keycloak_scim_bridge.config import parse
 
 KEYCLOAK_URL = os.environ.get("KCSB_IT_KEYCLOAK_URL", "http://localhost:18081")
@@ -169,6 +170,9 @@ class Realm:
     def delete(self) -> None:
         self.admin.delete(self.base)
 
+    def update(self, **attrs) -> None:
+        self._ok(self.admin.put(self.base, json=attrs))
+
     def create_user(self, username: str, email: str | None = "", **attrs) -> str:
         body = {"username": username, "enabled": True, **attrs}
         if email == "":
@@ -253,3 +257,30 @@ def make_config(realm: Realm, aisix: Aisix, monkeypatch):
         )
 
     return build
+
+
+@pytest.fixture
+def keycloak_get_hook(monkeypatch):
+    """Lets a test act on, or replace, each response the bridge reads from Keycloak.
+
+    `hooks` receives (path, params, response) for every GET of the Admin API and
+    returns the response the bridge sees. Paths are relative to the realm.
+    """
+    hooks = []
+    real_init = keycloak.KeycloakClient.__init__
+
+    def init(self, cfg):
+        real_init(self, cfg)
+        real_get = self._http.get
+
+        def get(url, params=None, **kw):
+            resp = real_get(url, params=params, **kw)
+            path = str(url).removeprefix(self._admin)
+            for hook in hooks:
+                resp = hook(path, params or {}, resp)
+            return resp
+
+        self._http.get = get
+
+    monkeypatch.setattr(keycloak.KeycloakClient, "__init__", init)
+    return hooks

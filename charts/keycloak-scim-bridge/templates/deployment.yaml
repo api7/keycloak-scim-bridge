@@ -49,9 +49,9 @@ spec:
             - name: keycloak-secrets
               mountPath: {{ $dir }}/keycloak
               readOnly: true
-            {{- range .Values.targets }}
-            - name: target-{{ .name }}
-              mountPath: {{ $dir }}/targets/{{ .name }}
+            {{- range $i, $t := .Values.targets }}
+            - name: target-{{ $i }}
+              mountPath: {{ $dir }}/targets/{{ $t.name }}
               readOnly: true
             {{- end }}
       volumes:
@@ -75,8 +75,8 @@ spec:
                       path: ca.pem
               {{- end }}
               {{- end }}
-        {{- range .Values.targets }}
-        - name: target-{{ .name }}
+        {{- range $i, $t := .Values.targets }}
+        - name: target-{{ $i }}
           projected:
             sources:
               - secret:

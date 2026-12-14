@@ -11,7 +11,8 @@ imagePullSecrets: []
 
 # Everything below `keycloak`, `sync`, `log` and `targets` is rendered into the
 # config file (config.example.yaml at the repository root documents each key)
-# and mounted from a ConfigMap. Secrets are never rendered into it: each one
+# and mounted from a ConfigMap. values.schema.json refuses an unknown key there,
+# so a misspelling fails the install instead of falling back to a default. Secrets are never rendered into it: each one
 # names a Kubernetes Secret, which is mounted as a file the config refers to.
 keycloak:
   # Required. Base URL of Keycloak, e.g. https://keycloak.example.com
@@ -47,8 +48,10 @@ targets: []
 #     existingSecret: aisix-scim-token
 #     key: token
 #   # Optional. Keycloak group paths; members of these groups and their
-#   # subgroups are synced. Empty: the whole realm.
-#   groups: []
+#   # subgroups are synced. Omit it to sync the whole realm (an empty list is
+#   # refused).
+#   groups:
+#     - /engineering
 #   # Optional. Existing Secret holding a PEM CA bundle for the target's TLS.
 #   caSecret:
 #     existingSecret: ""
