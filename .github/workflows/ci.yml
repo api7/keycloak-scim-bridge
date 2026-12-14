@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - name: Config contract tests
+        run: pytest -q tests/test_config.py
+
+  python-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Start Keycloak and AISIX
+        run: docker compose -f tests/compose.yaml up -d
+      - run: pip install -e '.[dev]'
+      - name: Integration tests
+        run: pytest -v tests
+      - name: Service logs
+        if: failure()
+        run: docker compose -f tests/compose.yaml logs --no-color
+      - name: Stop services
+        if: always()
+        run: docker compose -f tests/compose.yaml down -v
+
+  python-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (not pushed)
+        run: docker build -t keycloak-scim-bridge:ci python
+      - name: Image starts
+        run: docker run --rm keycloak-scim-bridge:ci --help
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: helm lint
+        run: helm lint charts/keycloak-scim-bridge -f charts/keycloak-scim-bridge/ci/test-values.yaml
+      - name: helm template
+        run: helm template ci charts/keycloak-scim-bridge -f charts/keycloak-scim-bridge/ci/test-values.yaml > rendered.yaml
+      - name: Rendered config honours the config contract
+        run: |
+          pip install -e python
+          python - <<'PY'
+          import yaml
+          from keycloak_scim_bridge.config import parse
+          docs = [d for d in yaml.safe_load_all(open("rendered.yaml")) if d]
+          cm = next(d for d in docs if d["kind"] == "ConfigMap")
+          cfg = parse(yaml.safe_load(cm["data"]["config.yaml"]))
+          assert cfg.targets[0].token.file, "secrets must reach the config as file references"
+          print(cfg)
+          PY
+      - name: Volume names stay DNS labels for the longest target name
+        run: |
+          name=$(printf 'a%.0s' $(seq 63))
+          helm template ci charts/keycloak-scim-bridge -f charts/keycloak-scim-bridge/ci/test-values.yaml \
+            --set "targets[0].name=$name" > long.yaml
+          python - <<'PY'
+          import yaml
+          docs = [d for d in yaml.safe_load_all(open("long.yaml")) if d]
+          pod = next(d for d in docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]
+          names = [v["name"] for v in pod["volumes"]]
+          assert all(len(n) <= 63 for n in names), names
+          PY
+      - name: Missing image is refused
+        run: |
+          if helm template ci charts/keycloak-scim-bridge -f charts/keycloak-scim-bridge/ci/test-values.yaml --set image.repository= 2>err.txt; then
+            echo "rendered without an image"; exit 1
+          fi
+          grep -q "image.repository is required" err.txt
+      - name: Misspelled or empty values are refused
+        run: |
+          base=charts/keycloak-scim-bridge/ci/test-values.yaml
+          bad="$RUNNER_TEMP/bad-values"
+          mkdir -p "$bad"
+          printf 'sync:\n  dryrun: true\n' > "$bad/sync.yaml"
+          printf 'snyc:\n  dryRun: true\n' > "$bad/top-level.yaml"
+          printf 'keycloak:\n  realms: other\n' > "$bad/keycloak.yaml"
+          printf 'log:\n  levle: debug\n' > "$bad/log.yaml"
+          printf 'keycloak:\n  clientSecret:\n    existingSecrets: x\n' > "$bad/secret.yaml"
+          for typo in group dryRun; do
+            yq ".targets[0].$typo = [\"/engineering\"]" "$base" > "$bad/target-$typo.yaml"
+          done
+          yq '.targets[0].groups = []' "$base" > "$bad/empty-groups.yaml"
+          for f in "$bad"/*.yaml; do
+            case "$f" in */target-*|*/empty-groups.yaml) args=(-f "$f") ;; *) args=(-f "$base" -f "$f") ;; esac
+            if helm template ci charts/keycloak-scim-bridge "${args[@]}" >/dev/null 2>err.txt; then
+              echo "rendered with $(basename "$f")"; exit 1
+            fi
+            grep -qi "schema" err.txt || { cat err.txt; exit 1; }
+          done
+          # Helm injects `global` into every subchart's values; it must stay accepted.
+          helm template ci charts/keycloak-scim-bridge -f "$base" --set global.x=1 >/dev/null

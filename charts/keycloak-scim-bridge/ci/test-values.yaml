@@ -1,0 +1,19 @@
+image:
+  repository: registry.example.com/keycloak-scim-bridge
+  tag: 0.1.0
+keycloak:
+  url: https://keycloak.example.com
+  realm: example
+  clientId: scim-bridge
+  clientSecret:
+    existingSecret: keycloak-scim-bridge
+targets:
+  - name: aisix
+    type: aisix
+    scimUrl: https://aisix.example.com/scim/v2
+    token:
+      existingSecret: aisix-scim-token
+    groups:
+      - /engineering
+    caSecret:
+      existingSecret: aisix-ca

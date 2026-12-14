@@ -1,0 +1,78 @@
+# The chart deploys an image you built from this repository (any language
+# implementation; see the README). There is no default image.
+image:
+  # Required, e.g. registry.example.com/keycloak-scim-bridge
+  repository: ""
+  # Required, e.g. 0.1.0
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Everything below `keycloak`, `sync`, `log` and `targets` is rendered into the
+# config file (config.example.yaml at the repository root documents each key)
+# and mounted from a ConfigMap. values.schema.json refuses an unknown key there
+# and at the top level, so a misspelling fails the install instead of falling
+# back to a default. Secrets are never rendered into it: each one
+# names a Kubernetes Secret, which is mounted as a file the config refers to.
+keycloak:
+  # Required. Base URL of Keycloak, e.g. https://keycloak.example.com
+  url: ""
+  # Required. Realm whose users are synced.
+  realm: ""
+  # Required. Confidential client with a service account (see README).
+  clientId: ""
+  clientSecret:
+    # Required. Name of an existing Secret holding the client secret.
+    existingSecret: ""
+    key: client-secret
+  # Optional. Existing Secret holding a PEM CA bundle for Keycloak's TLS.
+  caSecret:
+    existingSecret: ""
+    key: ca.pem
+
+sync:
+  intervalSeconds: 300
+  # Log every planned change and write nothing.
+  dryRun: false
+
+log:
+  # debug | info | warning | error
+  level: info
+
+# Required: at least one target.
+targets: []
+# - name: aisix
+#   type: aisix
+#   scimUrl: https://aisix.example.com/scim/v2
+#   token:
+#     existingSecret: aisix-scim-token
+#     key: token
+#   # Optional. Keycloak group paths; members of these groups and their
+#   # subgroups are synced. Omit it to sync the whole realm (an empty list is
+#   # refused).
+#   groups:
+#     - /engineering
+#   # Optional. Existing Secret holding a PEM CA bundle for the target's TLS.
+#   caSecret:
+#     existingSecret: ""
+#     key: ca.pem
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

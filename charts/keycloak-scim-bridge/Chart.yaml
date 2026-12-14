@@ -1,0 +1,9 @@
+apiVersion: v2
+name: keycloak-scim-bridge
+description: Sync Keycloak users into SCIM 2.0 targets by periodic full reconcile
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/api7/keycloak-scim-bridge
+sources:
+  - https://github.com/api7/keycloak-scim-bridge

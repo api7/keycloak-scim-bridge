@@ -1,0 +1,108 @@
+{{- $dir := include "kcsb.secretDir" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kcsb.fullname" . }}
+  labels:
+    {{- include "kcsb.labels" . | nindent 4 }}
+spec:
+  # One replica: each run is a full reconcile, so a second one adds nothing.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kcsb.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include "kcsb.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "kcsb.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: bridge
+          image: "{{ required "image.repository is required: build the image from this repository and push it to your registry" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--config", "/etc/keycloak-scim-bridge/config.yaml"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/keycloak-scim-bridge
+              readOnly: true
+            - name: keycloak-secrets
+              mountPath: {{ $dir }}/keycloak
+              readOnly: true
+            {{- range $i, $t := .Values.targets }}
+            - name: target-{{ $i }}
+              mountPath: {{ $dir }}/targets/{{ $t.name }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "kcsb.fullname" . }}
+        - name: keycloak-secrets
+          projected:
+            sources:
+              - secret:
+                  name: {{ .Values.keycloak.clientSecret.existingSecret }}
+                  items:
+                    - key: {{ .Values.keycloak.clientSecret.key }}
+                      path: client-secret
+              {{- with .Values.keycloak.caSecret }}
+              {{- if .existingSecret }}
+              - secret:
+                  name: {{ .existingSecret }}
+                  items:
+                    - key: {{ .key }}
+                      path: ca.pem
+              {{- end }}
+              {{- end }}
+        {{- range $i, $t := .Values.targets }}
+        - name: target-{{ $i }}
+          projected:
+            sources:
+              - secret:
+                  name: {{ .token.existingSecret }}
+                  items:
+                    - key: {{ .token.key | default "token" }}
+                      path: token
+              {{- with .caSecret }}
+              {{- if .existingSecret }}
+              - secret:
+                  name: {{ .existingSecret }}
+                  items:
+                    - key: {{ .key | default "ca.pem" }}
+                      path: ca.pem
+              {{- end }}
+              {{- end }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
