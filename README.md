@@ -35,13 +35,16 @@ Keycloak Admin REST API and reconciles each configured target against them:
   was never synced is not created.
 - Every run is a full reconcile; nothing is stored between runs. A run with no
   changes in Keycloak writes nothing.
-- Keycloak is read completely before any target is written. If reading Keycloak
-  fails, or a configured scope group does not exist, the run changes nothing.
+- The Keycloak user listing (and every scope group) is read completely before
+  any target is written. If that listing fails, or a configured scope group does
+  not exist, the run changes nothing.
 - A synced user missing from the listing is looked up on its own before it is
   deactivated: only a user Keycloak confirms deleted, disabled or outside the
   target's groups is deactivated. One that is still enabled and in scope (a
   paged listing that shifted under concurrent changes, or a truncated one) is
-  left alone for that run, with a warning.
+  left alone for that run, with a warning. This check runs after the target's
+  creates and updates, so if it fails, that one user is not deactivated in that
+  run and is reported as an error; the run's other changes still apply.
 - A disabled user is deactivated first, on its own, so a change to its other
   attributes that the target refuses, or a missing email, never keeps it active.
 

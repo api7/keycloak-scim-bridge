@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
+  "additionalProperties": false,
   "definitions": {
     "secretRef": {
       "type": "object",
@@ -12,6 +13,16 @@
     }
   },
   "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string" },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string" }
+      }
+    },
+    "imagePullSecrets": { "type": "array" },
     "keycloak": {
       "type": "object",
       "additionalProperties": false,
@@ -57,6 +68,14 @@
           "caSecret": { "$ref": "#/definitions/secretRef" }
         }
       }
-    }
+    },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+    "resources": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" }
   }
 }

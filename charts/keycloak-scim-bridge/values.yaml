@@ -11,8 +11,9 @@ imagePullSecrets: []
 
 # Everything below `keycloak`, `sync`, `log` and `targets` is rendered into the
 # config file (config.example.yaml at the repository root documents each key)
-# and mounted from a ConfigMap. values.schema.json refuses an unknown key there,
-# so a misspelling fails the install instead of falling back to a default. Secrets are never rendered into it: each one
+# and mounted from a ConfigMap. values.schema.json refuses an unknown key there
+# and at the top level, so a misspelling fails the install instead of falling
+# back to a default. Secrets are never rendered into it: each one
 # names a Kubernetes Secret, which is mounted as a file the config refers to.
 keycloak:
   # Required. Base URL of Keycloak, e.g. https://keycloak.example.com
