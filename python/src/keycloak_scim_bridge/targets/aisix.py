@@ -187,8 +187,9 @@ def _diff(current: dict, d: DesiredUser) -> list[dict]:
     for attr, want in (("givenName", d.given_name), ("familyName", d.family_name)):
         have = name.get(attr) or None
         if have != want:
-            # AISIX rejects `remove` on name.* (it requires a string value), so a
-            # name part Keycloak no longer has is cleared with an empty string.
+            # AISIX 1.13.0 and earlier reject `remove` on name.* (they require a
+            # string value), so a name part Keycloak no longer has is cleared with
+            # an empty string, which every version accepts.
             replace(f"name.{attr}", want or "")
     if current.get("displayName") != d.display_name:
         replace("displayName", d.display_name)
